@@ -1,0 +1,40 @@
+# The charts site at charts.ro-weather.app (owner, 9 Dec): the same files as ronotbroyt.github.io/Ro-Weather-Models,
+# built from the public backup-charts-* branches of Ro-Weather-Models, served through Cloudflare's cache so GitHub's
+# bandwidth stays small however many people open Charts.
+name: charts site
+on:
+  schedule: [{ cron: "*/10 * * * *" }]
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages }
+    steps:
+      - id: check
+        run: |
+          R=https://github.com/RoNotBroYT/Ro-Weather-Models.git
+          now=""; for m in ecmwf aifs icon gfsx gfs; do now="$now $m:$(git ls-remote $R refs/heads/backup-charts-$m | cut -c1-12)"; done
+          old=$(curl -s -m 15 "https://charts.ro-weather.app/shas.txt?t=$(date +%s)" || true)
+          if [ "$(echo "$old" | grep -v '^at:' | tr -d '\n')" = "$now" ]; then echo "go=no" >> $GITHUB_OUTPUT; else echo "go=yes" >> $GITHUB_OUTPUT; fi
+          echo "now=$now" >> $GITHUB_OUTPUT
+      - if: steps.check.outputs.go == 'yes'
+        run: |
+          R=https://github.com/RoNotBroYT/Ro-Weather-Models.git
+          mkdir site
+          for m in ecmwf aifs icon gfsx; do
+            git clone -q --depth 1 --single-branch -b backup-charts-$m $R b-$m 2>/dev/null && rm -rf b-$m/.git && cp -R b-$m/. site/ || true
+          done
+          if git clone -q --depth 1 --single-branch -b backup-charts-gfs $R b-gfs 2>/dev/null; then
+            mkdir -p site/gfs site/fields && cp b-gfs/gfs/meta.json site/gfs/ && { cp -R b-gfs/gfs/isobars site/gfs/ || true; } && cp -R b-gfs/fields/gfs site/fields/ || true
+          fi
+          touch site/.nojekyll
+          echo charts.ro-weather.app > site/CNAME
+          printf '%s\nat:%s\n' "${{ steps.check.outputs.now }}" "$(date +%s)" > site/shas.txt
+          du -sh site
+      - if: steps.check.outputs.go == 'yes'
+        uses: actions/upload-pages-artifact@v3
+        with: { path: site, retention-days: 1 }
+      - if: steps.check.outputs.go == 'yes'
+        uses: actions/deploy-pages@v4
