@@ -5,7 +5,7 @@ name: charts site
 on:
   schedule: [{ cron: "*/10 * * * *" }]
   workflow_dispatch:
-permissions: { contents: read, pages: write, id-token: write }
+permissions: { contents: read, pages: write, id-token: write, actions: write }
 concurrency: { group: pages, cancel-in-progress: false }
 jobs:
   pages:
@@ -38,3 +38,12 @@ jobs:
         with: { path: site, retention-days: 1 }
       - if: steps.check.outputs.go == 'yes'
         uses: actions/deploy-pages@v4
+  # 13 Dec: GitHub's timer ran this only a few times a day, so the site lagged hours behind. The job now starts
+  # its own next run 10 minutes after it ends (allowed with the job's own token, free on public repos).
+  next:
+    needs: pages
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 600 && gh workflow run pages.yml -R ${{ github.repository }}
+        env: { GH_TOKEN: "${{ github.token }}" }
